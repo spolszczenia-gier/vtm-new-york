@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 1.5.1 — osobny instalator dla każdej gry
+
+- Coteries, Shadows i Reckoning mają teraz własne pliki instalatora: każdy zna tylko swoją grę
+  i od razu mówi, jeśli w folderze `dane` jest spolszczenie innej gry.
+- Tekst tłumaczenia bez zmian względem 1.5.0 — pliki gry po instalacji są identyczne.
+
 ## 1.5.0 — redakcja całej trylogii
 
 **Coteries of New York**

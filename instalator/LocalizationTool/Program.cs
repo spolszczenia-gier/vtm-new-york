@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.Win32;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -15291,9 +15291,9 @@ static int RunPlayerEngine(GameDef game, string gameRoot)
     // Coteries i Shadows: osobny jezyk "Polski" obok wbudowanych (tak jak robil
     // dotychczasowy launcher Coteries). Stara sciezka install-coteries podmieniala
     // francuski i nie moze byc uruchamiana z dwukliku.
-    if (game == PlayerInstaller.Coteries) return SetupCoteriesNativePl(new[] { gameRoot });
-    if (game == PlayerInstaller.Shadows) return SetupShadowsNativePl(new[] { gameRoot });
-    if (game == PlayerInstaller.Reckoning) return SetupReckoningNativePl(new[] { gameRoot });
+    if (game == Gry.Coteries) return SetupCoteriesNativePl(new[] { gameRoot });
+    if (game == Gry.Shadows) return SetupShadowsNativePl(new[] { gameRoot });
+    if (game == Gry.Reckoning) return SetupReckoningNativePl(new[] { gameRoot });
     Console.Error.WriteLine($"Nieznana gra: {game.Key}");
     return 1;
 }

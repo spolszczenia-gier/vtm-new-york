@@ -6,6 +6,12 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <!-- dotnet publish -p:Gra=coteries|shadows|reckoning : osobny instalator dla jednej gry -->
+  <PropertyGroup Condition="'$(Gra)' != ''">
+    <DefineConstants>$(DefineConstants);GRA_$(Gra.ToUpperInvariant())</DefineConstants>
+    <Product>Instalator spolszczenia ($(Gra))</Product>
+  </PropertyGroup>
+
   <ItemGroup>
     <Reference Include="AssetsTools.NET">
       <HintPath>..\lib\AssetsTools.NET.dll</HintPath>

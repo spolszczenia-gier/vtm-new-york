@@ -50,6 +50,15 @@ sealed record GameDef(
     // Wzorce plikow-bundli (Reckoning ma hash w nazwie, inny w kazdej wersji gry).
     string[] TargetPatterns)
 {
+    // Polecenie silnika (proces potomny), ktore wgrywa tekst dla tej gry.
+    public string EngineCommand { get; init; } = "";
+    // Kontrola po instalacji: null = w porzadku, tekst = co jest nie tak.
+    public Func<string, string?>? Verify { get; init; }
+    public string AfterInstallHint { get; init; } = "Uruchom gre i w ustawieniach wybierz jezyk: Polski.";
+    public string[] AfterInstallNotes { get; init; } = Array.Empty<string>();
+    // Pliki spoza _Data dokladane przez instalacje (np. BepInEx w Reckoning).
+    public IGameRuntime? Runtime { get; init; }
+
     public string DataDir(string root) => Path.Combine(root, DataDirName);
 
     public bool IsValidRoot(string? root)
@@ -87,76 +96,26 @@ sealed record GameDef(
 
 sealed record GameCandidate(string Root, string Source);
 
+// Dodatki instalowane obok plikow gry (Reckoning: BepInEx + plugin).
+interface IGameRuntime
+{
+    // Przed przywroceniem oryginalow: usunac to, co bez zalatanych plikow psuje gre.
+    void BeforeRestore(string root);
+    // Stan przed instalacja, zapisywany w dzienniku (co bylo, a co dolozymy my).
+    JsonObject CaptureState(string root, JsonObject? previous);
+    // Usuniecie dodatkow: przy wycofaniu (uninstall=false) i deinstalacji (true).
+    void Remove(string root, JsonObject? manifest, bool uninstall);
+    bool IsPresent(string root);
+}
+
 static class PlayerInstaller
 {
     public const string ManifestName = "spolszczenie-pl.json";
-    const string BackupSuffix = ".bak";
+    public const string BackupSuffix = ".bak";
 
-    public static readonly GameDef Coteries = new(
-        "coteries",
-        "Vampire: The Masquerade - Coteries of New York",
-        "VtM Coteries of New York_Data",
-        "VtM Coteries of New York.exe",
-        "1096410",
-        new[] { "Vampire The Masquerade - Coteries of New York", "Vampire The Masquerade Coteries of New York", "VtM Coteries of New York", "Coteries of New York" },
-        new[] { "Coteries of New York" },
-        "coteries",
-        new[]
-        {
-            @"VtM Coteries of New York_Data\Managed\Assembly-CSharp.dll",
-            @"VtM Coteries of New York_Data\Managed\Assembly-CSharp-firstpass.dll",
-            @"VtM Coteries of New York_Data\sharedassets0.assets",
-            @"VtM Coteries of New York_Data\sharedassets1.assets",
-            @"VtM Coteries of New York_Data\sharedassets2.assets",
-            @"VtM Coteries of New York_Data\sharedassets3.assets",
-            @"VtM Coteries of New York_Data\sharedassets6.assets",
-            @"VtM Coteries of New York_Data\level6",
-        },
-        Array.Empty<string>());
+    // Gry obslugiwane przez TEN instalator - definicje w Gry.cs (kazde repo ma swoj).
+    static GameDef[] AllGames => Gry.Wszystkie;
 
-    public static readonly GameDef Shadows = new(
-        "shadows",
-        "Vampire: The Masquerade - Shadows of New York",
-        "VtM Shadows of New York_Data",
-        "VtM Shadows of New York.exe",
-        "1279630",
-        new[] { "Vampire The Masquerade - Shadows of New York", "Vampire The Masquerade Shadows of New York", "VtM Shadows of New York", "Shadows of New York" },
-        new[] { "Shadows of New York" },
-        "shadows",
-        new[]
-        {
-            @"VtM Shadows of New York_Data\Managed\Assembly-CSharp.dll",
-            @"VtM Shadows of New York_Data\Managed\Assembly-CSharp-firstpass.dll",
-            @"VtM Shadows of New York_Data\sharedassets0.assets",
-            @"VtM Shadows of New York_Data\sharedassets1.assets",
-            @"VtM Shadows of New York_Data\sharedassets3.assets",
-            @"VtM Shadows of New York_Data\sharedassets6.assets",
-            @"VtM Shadows of New York_Data\level3",
-        },
-        Array.Empty<string>());
-
-    public static readonly GameDef Reckoning = new(
-        "reckoning",
-        "Vampire: The Masquerade - Reckoning of New York",
-        "VtM Reckoning of New York_Data",
-        "VtM Reckoning of New York.exe",
-        "2658720",
-        new[] { "Vampire The Masquerade - Reckoning of New York", "Vampire The Masquerade Reckoning of New York", "VtM Reckoning of New York", "Reckoning of New York" },
-        new[] { "Reckoning of New York" },
-        "reckoning_of_new_york",
-        new[] { @"VtM Reckoning of New York_Data\StreamingAssets\aa\catalog.json" },
-        new[]
-        {
-            @"VtM Reckoning of New York_Data\StreamingAssets\aa\StandaloneWindows64\lifetimesystems_assets_all_*.bundle",
-            @"VtM Reckoning of New York_Data\StreamingAssets\aa\StandaloneWindows64\ui_assets_all_*.bundle",
-            @"VtM Reckoning of New York_Data\StreamingAssets\aa\StandaloneWindows64\mainmenusystems_assets_all_*.bundle",
-            @"VtM Reckoning of New York_Data\StreamingAssets\aa\StandaloneWindows64\gameplaysystems_assets_all_*.bundle",
-        });
-
-    static readonly GameDef[] AllGames = { Coteries, Shadows, Reckoning };
-
-    // Pliki, ktore instalacja Reckoning dokłada do katalogu gry (BepInEx + plugin).
-    static readonly string[] ReckoningPluginFiles = { @"BepInEx\plugins\ReckoningPlPlugin.dll", @"BepInEx\plugins\reckoning_pl.txt" };
 
     static bool _interactive;
     static StreamWriter? _log;
@@ -175,11 +134,6 @@ static class PlayerInstaller
 
     public const string EngineEnvVar = "SPOLSZCZENIE_PL_SILNIK";
 
-    static string EngineCommand(GameDef game) =>
-        game == Coteries ? "setup-coteries-native-pl"
-        : game == Shadows ? "setup-shadows-native-pl"
-        : "setup-reckoning-native-pl";
-
     // Silnik dziala w osobnym procesie. Gdy sie wywroci, system zamyka wszystkie jego
     // uchwyty do plikow - inaczej wycofanie zmian trafialoby na pliki zablokowane
     // przez ten sam proces (sprawdzone: AssetsTools nie zwalnia pliku po wyjatku).
@@ -195,7 +149,7 @@ static class PlayerInstaller
             StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = AppContext.BaseDirectory,
         };
-        psi.ArgumentList.Add(EngineCommand(game));
+        psi.ArgumentList.Add(game.EngineCommand);
         psi.ArgumentList.Add(root);
         psi.Environment[EngineEnvVar] = "1";
 
@@ -320,20 +274,20 @@ static class PlayerInstaller
                 File.Copy(target, bak);
         }
 
-        var bepInExExisted = Directory.Exists(Path.Combine(root, "BepInEx", "core"));
-        var appIdExisted = File.Exists(Path.Combine(root, "steam_appid.txt"));
         var before = SnapshotData(game, root);
 
-        WriteManifest(manifestPath, new JsonObject
+        var start = new JsonObject
         {
             ["format"] = 1,
             ["gra"] = game.Key,
             ["wersja"] = version,
             ["stan"] = "w-trakcie",
             ["data"] = DateTime.Now.ToString("s"),
-            ["bepinexOdNas"] = game == Reckoning ? (!bepInExExisted || (previous?["bepinexOdNas"]?.GetValue<bool>() ?? false)) : false,
-            ["steamAppIdOdNas"] = game == Reckoning ? (!appIdExisted || (previous?["steamAppIdOdNas"]?.GetValue<bool>() ?? false)) : false,
-        });
+        };
+        if (game.Runtime != null)
+            foreach (var (k, v) in game.Runtime.CaptureState(root, previous))
+                start[k] = v?.DeepClone();
+        WriteManifest(manifestPath, start);
 
         Say("");
         Say("Instalacja spolszczenia:");
@@ -351,11 +305,11 @@ static class PlayerInstaller
         }
         Say("------------------------------------------------------------");
 
-        string? verifyError = engineCode == 0 ? Verify(game, root) : null;
+        string? verifyError = engineCode == 0 ? game.Verify?.Invoke(root) : null;
         if (engineCode != 0 || verifyError != null)
         {
             if (verifyError != null) Err("Kontrola po instalacji: " + verifyError);
-            Rollback(game, root, bepInExExisted);
+            Rollback(game, root, start);
             return Fail(10,
                 "INSTALACJA NIE POWIODLA SIE.",
                 "Gra zostala przywrocona do stanu oryginalnego - mozesz w nia grac po angielsku.",
@@ -391,12 +345,8 @@ static class PlayerInstaller
         Say("");
         Say("============================================================");
         Say(" GOTOWE - spolszczenie zainstalowane.");
-        Say(" Uruchom gre i w ustawieniach wybierz jezyk: Polski.");
-        if (game == Reckoning)
-        {
-            Say(" Pierwsze uruchomienie po instalacji trwa dluzej (do ok. minuty");
-            Say(" na czarnym ekranie) - to jednorazowe, kolejne starty sa normalne.");
-        }
+        Say(" " + game.AfterInstallHint);
+        foreach (var note in game.AfterInstallNotes) Say(" " + note);
         Say(" Po aktualizacji gry albo \"Sprawdz spojnosc plikow\" w Steamie");
         Say(" po prostu uruchom ten instalator jeszcze raz.");
         Say("============================================================");
@@ -447,25 +397,18 @@ static class PlayerInstaller
             Log($"  przywrocono z kopii: {rel}");
         }
 
-        if (game == Reckoning)
-        {
-            // Bez slotu PL w bundlu plugin zawiesilby gre na ekranie ladowania. Na czas
-            // instalacji plugin znika; silnik wgra go z powrotem po przygotowaniu bundla.
-            foreach (var rel in ReckoningPluginFiles)
-                DeleteQuietly(Path.Combine(root, rel));
-        }
+        game.Runtime?.BeforeRestore(root);
 
         Say($"  Przywrocone oryginaly: {restored}" + (refreshed > 0 ? $", pliki odswiezone przez Steam: {refreshed}" : "") + ".");
     }
 
-    static void Rollback(GameDef game, string root, bool bepInExExisted)
+    static void Rollback(GameDef game, string root, JsonObject startManifest)
     {
         Say("");
         Say("Wycofywanie zmian...");
         // Najpierw plugin: plugin bez slotu PL w bundlu zawiesza gre, a bundel za chwile
         // wraca do oryginalu.
-        if (game == Reckoning)
-            RemoveReckoningRuntime(root, removeBepInEx: !bepInExExisted, removeAppId: false);
+        game.Runtime?.Remove(root, startManifest, uninstall: false);
         var n = 0;
         foreach (var (target, bak) in EnumerateBackups(game, root))
         {
@@ -498,7 +441,7 @@ static class PlayerInstaller
         var interrupted = manifest?["stan"]?.GetValue<string>() == "w-trakcie";
 
         var backups = EnumerateBackups(game, root).ToList();
-        var pluginPresent = game == Reckoning && ReckoningPluginFiles.Any(r => File.Exists(Path.Combine(root, r)));
+        var pluginPresent = game.Runtime?.IsPresent(root) ?? false;
         if (backups.Count == 0 && manifest is null && !pluginPresent)
         {
             Say("");
@@ -525,12 +468,7 @@ static class PlayerInstaller
             File.Delete(bak);
         }
 
-        if (game == Reckoning)
-        {
-            var byUs = manifest?["bepinexOdNas"]?.GetValue<bool>();
-            var appIdByUs = manifest?["steamAppIdOdNas"]?.GetValue<bool>() ?? true;
-            RemoveReckoningRuntime(root, removeBepInEx: byUs ?? true, removeAppId: appIdByUs);
-        }
+        game.Runtime?.Remove(root, manifest, uninstall: true);
 
         DeleteQuietly(manifestPath);
         Say($"  Przywrocone oryginalne pliki: {restored}.");
@@ -542,84 +480,6 @@ static class PlayerInstaller
         return 0;
     }
 
-    static void RemoveReckoningRuntime(string root, bool removeBepInEx, bool removeAppId)
-    {
-        foreach (var rel in ReckoningPluginFiles)
-            DeleteQuietly(Path.Combine(root, rel));
-
-        var pluginsDir = Path.Combine(root, "BepInEx", "plugins");
-        var otherPlugins = Directory.Exists(pluginsDir) && Directory.EnumerateFiles(pluginsDir, "*.dll", SearchOption.AllDirectories).Any();
-        if (removeBepInEx && !otherPlugins)
-        {
-            // Usuwamy dokladnie to, co przywiozla paczka BepInEx (+ to, co sam wygenerowal
-            // w swoim katalogu) - nic wiecej z katalogu gry.
-            foreach (var name in BepInExTopLevelEntries())
-            {
-                var p = Path.Combine(root, name);
-                if (Directory.Exists(p)) { try { Directory.Delete(p, true); } catch (Exception ex) { Err($"  Nie udalo sie usunac {name}: {ex.Message}"); } }
-                else DeleteQuietly(p);
-            }
-            Say("  Usunieto BepInEx.");
-        }
-        else if (otherPlugins)
-        {
-            Say("  BepInEx zostaje - sa w nim inne mody.");
-        }
-
-        if (removeAppId)
-        {
-            var appId = Path.Combine(root, "steam_appid.txt");
-            if (File.Exists(appId) && File.ReadAllText(appId).Trim() == Reckoning.SteamAppId)
-                DeleteQuietly(appId);
-        }
-    }
-
-    static IEnumerable<string> BepInExTopLevelEntries()
-    {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "BepInEx", "winhttp.dll", "doorstop_config.ini", ".doorstop_version", "dotnet", "changelog.txt" };
-        var zip = FindResource("plugin", "BepInEx_IL2CPP.zip");
-        if (zip != null)
-        {
-            try
-            {
-                using var z = ZipFile.OpenRead(zip);
-                names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "BepInEx" };
-                foreach (var e in z.Entries)
-                {
-                    var first = e.FullName.Replace('\\', '/').Split('/')[0];
-                    if (first.Length > 0) names.Add(first);
-                }
-            }
-            catch { }
-        }
-        // changelog.txt nalezy do samej gry (Reckoning ma swoj) - nigdy go nie ruszamy.
-        names.Remove("changelog.txt");
-        return names;
-    }
-
-    // ------------------------------------------------------------------ kontrola
-
-    static string? Verify(GameDef game, string root)
-    {
-        if (game == Reckoning)
-        {
-            var dll = Path.Combine(root, ReckoningPluginFiles[0]);
-            var dict = Path.Combine(root, ReckoningPluginFiles[1]);
-            if (!File.Exists(dll)) return "brak pluginu BepInEx\\plugins\\ReckoningPlPlugin.dll";
-            if (!File.Exists(dict) || new FileInfo(dict).Length < 100_000) return "slownik reckoning_pl.txt nie powstal albo jest pusty";
-            if (!File.Exists(Path.Combine(root, "winhttp.dll"))) return "brak winhttp.dll (BepInEx nie zostal rozpakowany)";
-            return null;
-        }
-
-        // Coteries/Shadows: opcja "Polski" jest wstrzykiwana do kodu gry jako napis.
-        var asm = Path.Combine(game.DataDir(root), "Managed", "Assembly-CSharp.dll");
-        if (!File.Exists(asm)) return "brak Assembly-CSharp.dll";
-        var needle = Encoding.Unicode.GetBytes("Polski");
-        var bytes = File.ReadAllBytes(asm);
-        if (bytes.AsSpan().IndexOf(needle) < 0) return "w kodzie gry nie ma opcji jezyka \"Polski\"";
-        return null;
-    }
-
     // ------------------------------------------------------------------ wykrywanie paczki
 
     static GameDef? DetectPackageGame(string exeDir)
@@ -627,10 +487,14 @@ static class PlayerInstaller
         foreach (var g in AllGames)
             if (FindResource("translation_work", g.TranslationSubdir) != null)
                 return g;
+        // Folder dane od innej gry: niech gracz wie, ze pomylil paczki.
+        var other = FindResource("translation_work");
+        if (other != null && Directory.EnumerateDirectories(other).Any())
+            Err($"Ten instalator jest dla: {string.Join(", ", AllGames.Select(x => x.Title))}, a folder \"dane\" zawiera spolszczenie innej gry.");
         return null;
     }
 
-    static string? FindResource(params string[] segments)
+    internal static string? FindResource(params string[] segments)
     {
         var baseDir = AppContext.BaseDirectory;
         foreach (var root in new[] { baseDir, Path.Combine(baseDir, "dane"), Path.Combine(baseDir, "installer") })
@@ -1130,7 +994,7 @@ static class PlayerInstaller
         File.Move(tmp, path, true);
     }
 
-    static string Sha256(string path)
+    internal static string Sha256(string path)
     {
         using var s = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(s));
@@ -1138,7 +1002,7 @@ static class PlayerInstaller
 
     static string Rel(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
 
-    static void DeleteQuietly(string path)
+    internal static void DeleteQuietly(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); } catch { }
     }
@@ -1173,9 +1037,9 @@ static class PlayerInstaller
         }
     }
 
-    static void Say(string s) => Console.WriteLine(s);
-    static void Err(string s) => Console.Error.WriteLine(s);
-    static void Log(string s) { try { _log?.WriteLine(s); } catch { } }
+    internal static void Say(string s) => Console.WriteLine(s);
+    internal static void Err(string s) => Console.Error.WriteLine(s);
+    internal static void Log(string s) { try { _log?.WriteLine(s); } catch { } }
 
     static int Fail(int code, params string[] lines)
     {

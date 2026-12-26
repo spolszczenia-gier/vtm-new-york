@@ -41,11 +41,12 @@ GAMES = {
 }
 
 
-def publish_exe(out: Path) -> Path:
+def publish_exe(out: Path, game: str) -> Path:
+    # Kazda gra ma wlasny exe: -p:Gra=<gra> kompiluje instalator znajacy tylko te gre.
     if out.exists():
         shutil.rmtree(out)
     cmd = ["dotnet", "publish", str(REPO / "instalator/LocalizationTool/LocalizationTool.csproj"),
-           "-c", "Release", "-r", "win-x64", "--self-contained", "true",
+           "-c", "Release", "-r", "win-x64", "--self-contained", "true", f"-p:Gra={game}",
            "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
            "-p:DebugType=None", "-o", str(out), "-v", "q", "--nologo"]
     subprocess.run(cmd, check=True)
@@ -111,11 +112,11 @@ def main():
     a = ap.parse_args()
 
     DIST.mkdir(exist_ok=True)
-    exe = publish_exe(DIST / "_exe")
     sums = []
     for key, cfg in GAMES.items():
         if a.tylko and key not in a.tylko:
             continue
+        exe = publish_exe(DIST / "_exe", key)
         pkg = build_game(key, cfg, exe, a.wersja)
         z = DIST / f"{cfg['zip']}-{a.wersja}.zip"
         zip_dir(pkg, z)
